@@ -134,7 +134,7 @@ dist/
 
 - Euterpe 团队：提供自制谱系统与格式参考；
 - [MuseDash.Mod.Template](https://www.nuget.org/packages/MuseDash.Mod.Template)：Mod 工程模板 / MSBuild SDK；
-- 桌面版 [MuseDashChartFixer](https://github.com/)：检测与修复逻辑的参考实现。
+- 桌面版 MuseDashChartFixer（Python/tkinter）：检测与修复逻辑的参考实现。
 
 ## 许可
 
