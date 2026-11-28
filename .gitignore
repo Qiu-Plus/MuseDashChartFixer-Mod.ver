@@ -1,0 +1,18 @@
+# Build output
+artifacts/
+bin/
+obj/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# OS
+Thumbs.db
+desktop.ini
+
+# Local screenshots / temp
+*.log

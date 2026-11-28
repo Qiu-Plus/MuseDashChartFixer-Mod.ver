@@ -1,0 +1,2 @@
+把 MuseDashChartFixer.dll 放进 Muse Dash 游戏目录的 Mods 文件夹，重启游戏即可。
+需要：MelonLoader 0.7.3+（.NET 6）、Euterpe v1。
