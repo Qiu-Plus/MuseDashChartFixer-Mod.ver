@@ -60,8 +60,10 @@
 
 ### 备份与恢复
 
-- 方案 1 的备份目录：`<游戏目录>/_ChartFixerBackup/<来源名>/`
+- 方案 1 的备份目录：`<游戏目录>/_ChartFixerBackup/<Custom_Albums 内相对目录>/<来源名>/`
   （`info.json` 为原始 info.json，`record.json` 记录原路径、sha256 与时间）；
+- 备份按源文件在 `Custom_Albums` 中的相对目录隔离，不同子目录下的同名谱面各自备份、不会互相覆盖；
+  复用已有备份前会校验其内容与当前原件一致，无法确认时保留原谱不动并提示失败；
 - 需要还原时：把备份的 `info.json` 替换回 `.mdm` 包内（任意 zip 工具），或直接用原始 `.mdm` 覆盖；
 - 方案 2 的输出可以直接删除对应 `Euterpe_Charts/Offline/<谱面名>` 目录来撤销。
 

@@ -1438,6 +1438,218 @@ internal static class FixerCore
         return baseDirectory;
     }
 
+    private sealed class BackupConflictException : Exception
+    {
+        internal BackupConflictException(string message) : base(message)
+        {
+        }
+    }
+
+    private static string PathToken(string path)
+    {
+        var normalized = System.IO.Path.GetFullPath(path).ToLowerInvariant();
+        return Sha256Hex(Encoding.UTF8.GetBytes(normalized))[..8];
+    }
+
+    private static List<string>? BackupRelativeParts(string source, string? customAlbumsDir)
+    {
+        if (string.IsNullOrEmpty(customAlbumsDir))
+        {
+            return null;
+        }
+
+        try
+        {
+            var parent = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(source)) ?? "";
+            var relative = System.IO.Path.GetRelativePath(System.IO.Path.GetFullPath(customAlbumsDir), parent);
+            if (relative is "." or "")
+            {
+                return new List<string>();
+            }
+
+            if (System.IO.Path.IsPathRooted(relative) || relative == ".." ||
+                relative.StartsWith(".." + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+                relative.StartsWith(".." + System.IO.Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var parts = new List<string>();
+            foreach (var part in relative.Split(
+                         new[] { System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar },
+                         StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part is "." or "..")
+                {
+                    return null;
+                }
+
+                parts.Add(SafeFilename(part, "dir"));
+            }
+
+            return parts;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static JsonObject? ReadBackupRecord(string backupDir)
+    {
+        try
+        {
+            var recordPath = System.IO.Path.Combine(backupDir, "record.json");
+            if (!File.Exists(recordPath))
+            {
+                return null;
+            }
+
+            var text = Encoding.UTF8.GetString(File.ReadAllBytes(recordPath)).TrimStart('﻿');
+            return JsonUtil.TryParse(text, out var node, out _) ? JsonUtil.Obj(node) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static bool SameSource(string? left, string right)
+    {
+        if (string.IsNullOrEmpty(left))
+        {
+            return false;
+        }
+
+        try
+        {
+            var leftPath = System.IO.Path.GetFullPath(left).TrimEnd(
+                System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+            var rightPath = System.IO.Path.GetFullPath(right).TrimEnd(
+                System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+            return string.Equals(leftPath, rightPath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static string UniqueBackupDir(string candidate, string source)
+    {
+        if (!Directory.Exists(candidate) && !File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        if (SameSource(JsonUtil.Text(JsonUtil.Get(ReadBackupRecord(candidate), "source_path")), source))
+        {
+            return candidate;
+        }
+
+        var token = PathToken(source);
+        var alternative = candidate + "__" + token;
+        var index = 2;
+        while (Directory.Exists(alternative) || File.Exists(alternative))
+        {
+            if (SameSource(JsonUtil.Text(JsonUtil.Get(ReadBackupRecord(alternative), "source_path")), source))
+            {
+                return alternative;
+            }
+
+            alternative = candidate + "__" + token + "_" + index.ToString(CultureInfo.InvariantCulture);
+            index++;
+        }
+
+        return alternative;
+    }
+
+    private static bool BytesEqual(byte[] left, byte[] right)
+    {
+        if (left.Length != right.Length)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < left.Length; index++)
+        {
+            if (left[index] != right[index])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string? BackupConflict(string backupDir, string source, byte[]? infoBytes)
+    {
+        var record = ReadBackupRecord(backupDir);
+        var recordSource = JsonUtil.Text(JsonUtil.Get(record, "source_path"));
+        if (recordSource.Length > 0 && !SameSource(recordSource, source))
+        {
+            return "备份目录属于另一个源文件：" + recordSource;
+        }
+
+        var backupInfoPath = System.IO.Path.Combine(backupDir, "info.json");
+        if (File.Exists(backupInfoPath))
+        {
+            if (infoBytes is null)
+            {
+                return "现有备份包含 info.json，但当前原谱没有 info.json，无法确认对应关系";
+            }
+
+            byte[] existing;
+            try
+            {
+                existing = File.ReadAllBytes(backupInfoPath);
+            }
+            catch (Exception ex)
+            {
+                return "读取现有备份失败：" + ex.Message;
+            }
+
+            if (!BytesEqual(existing, infoBytes))
+            {
+                return "现有备份的 info.json 与当前原谱不一致，无法确认对应关系";
+            }
+
+            return null;
+        }
+
+        if (infoBytes is not null && record is not null)
+        {
+            var shaNode = JsonUtil.Get(record, "sha256");
+            return shaNode is not null && JsonUtil.Text(shaNode).Length > 0
+                ? "备份记录存在但 info.json 缺失，无法确认对应关系"
+                : "现有备份记录对应没有 info.json 的原谱，无法确认对应关系";
+        }
+
+        if (record is null && Directory.Exists(backupDir))
+        {
+            try
+            {
+                var occupied = false;
+                foreach (var _ in Directory.EnumerateFileSystemEntries(backupDir))
+                {
+                    occupied = true;
+                    break;
+                }
+
+                if (occupied)
+                {
+                    return "备份目录已被占用且缺少 record.json，无法确认对应关系";
+                }
+            }
+            catch (Exception)
+            {
+                return "备份目录无法读取，无法确认对应关系";
+            }
+        }
+
+        return null;
+    }
+
     private static string BackupDirFor(ScanItem item, string? gameDir, string? customAlbumsDir)
     {
         var source = System.IO.Path.GetFullPath(item.Path);
@@ -1445,11 +1657,32 @@ internal static class FixerCore
             ? System.IO.Path.GetFileNameWithoutExtension(source)
             : System.IO.Path.GetFileName(source.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
         var safeName = SafeFilename(sourceName, "chart");
-        return System.IO.Path.Combine(BackupRoot(source, gameDir, customAlbumsDir), BackupFolderName, safeName);
+        var relativeParts = BackupRelativeParts(source, customAlbumsDir);
+        if (relativeParts is null)
+        {
+            // 来源不在 Custom_Albums 内：用“名称 + 路径哈希”保证唯一
+            relativeParts = new List<string> { safeName + "__" + PathToken(source) };
+        }
+        else
+        {
+            relativeParts.Add(safeName);
+        }
+
+        var candidate = System.IO.Path.Combine(
+            BackupRoot(source, gameDir, customAlbumsDir),
+            BackupFolderName,
+            System.IO.Path.Combine(relativeParts.ToArray()));
+        return UniqueBackupDir(candidate, source);
     }
 
     private static string? WriteBackup(string backupDir, ScanItem item, string source, byte[]? infoBytes, string note)
     {
+        var conflict = BackupConflict(backupDir, source, infoBytes);
+        if (conflict is not null)
+        {
+            throw new BackupConflictException(conflict);
+        }
+
         Directory.CreateDirectory(backupDir);
         var backupInfoPath = System.IO.Path.Combine(backupDir, "info.json");
         var written = false;
@@ -1556,6 +1789,17 @@ internal static class FixerCore
         var canonical = JsonUtil.SerializeCamInfo(payload.CamInfo ?? new JsonObject());
         var backupDir = BackupDirFor(item, gameDir, customAlbumsDir);
         var note = payload.InfoPresent ? "备份原 info.json" : "原包内没有 info.json，已用 BMS 头/包内容补建";
+        var conflict = BackupConflict(backupDir, source, payload.InfoBytes);
+        if (conflict is not null)
+        {
+            return new FixResult
+            {
+                Item = item,
+                Ok = false,
+                Target = source,
+                Message = "备份冲突：" + conflict + "；已保留原谱不动",
+            };
+        }
 
         if (item.Kind == "mdm")
         {
