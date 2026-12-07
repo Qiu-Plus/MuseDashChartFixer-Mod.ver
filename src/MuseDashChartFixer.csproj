@@ -4,7 +4,7 @@
         <AssemblyName>MuseDashChartFixer</AssemblyName>
         <RootNamespace>MuseDashChartFixer</RootNamespace>
         <ModName>MuseDashChartFixer</ModName>
-        <Version>1.0.0</Version>
+        <Version>1.0.1</Version>
         <Authors>巯_QiuPlus</Authors>
         <Description>Euterpe 自检后检测 Custom_Albums 中损坏的旧版 CAM 谱面并弹窗修复：方案 1 就地修复 .mdm 内 info.json（自动备份），方案 2 转换为 Euterpe 原生离线谱（manifest.epk）。</Description>
         <Nullable>enable</Nullable>
