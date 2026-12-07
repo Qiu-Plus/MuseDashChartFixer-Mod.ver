@@ -17,7 +17,12 @@
 - 与桌面版 Python 参考实现的逐字节对比扩展到 502 项检查（新增 M5 备份隔离/冲突回归），全部通过；
 - 复现审核场景：两个不同子目录、文件名同为 `Song.mdm`、info.json 内容不同；修复后备份分别位于
   `_ChartFixerBackup/A/Song` 与 `_ChartFixerBackup/B/Song`，两份原始 info.json 均可恢复；
-  人为制造不一致备份时，源谱面哈希不变并提示失败。
+  人为制造不一致备份时，源谱面哈希不变并提示失败；
+- 游戏内复测（Muse Dash 6.9.0 + MelonLoader 0.7.3 + Euterpe 1.1.3 + 本模组 1.0.1）：
+  在 `Custom_Albums/reviewtest/A/Song.mdm` 与 `Custom_Albums/reviewtest/B/Song.mdm` 放置两份 info.json
+  内容不同的损坏谱面；弹窗正常出现并显示 2 个损坏谱面，修复后备份分别位于
+  `_ChartFixerBackup/reviewtest/A/Song` 与 `.../B/Song`，两份备份字节均等于各自原始 info.json，
+  分别写回后都能恢复原谱；日志显示「修复结束：成功 2，失败 0」。
 
 ## 1.0.0（2026-11-28）
 
